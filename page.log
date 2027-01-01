@@ -1,0 +1,52 @@
+
+> focusflight@2.0.0 build
+> tsc --noEmit && vite build
+
+[36mvite v8.4.6 [32mbuilding client environment for production...[36m[39m
+transforming...
+✓ 74 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.57 kB │ gzip:   0.35 kB
+dist/assets/index-GteqP87A.css   28.86 kB │ gzip:   7.67 kB
+dist/assets/world-CSSu32Xx.js   146.09 kB │ gzip:  51.27 kB
+dist/assets/index-CNWbwb1I.js   338.17 kB │ gzip: 113.46 kB
+dist/assets/engine-BRnMWixc.js  627.15 kB │ gzip: 158.39 kB
+
+[33m[INEFFECTIVE_DYNAMIC_IMPORT] src/flight/where.ts is dynamically imported by src/Earth.tsx but also statically imported by src/flight/use.ts, src/globe/world.ts, dynamic import will not move module into another chunk.
+[39m
+[32m✓ built in 320ms[39m
+
+> focusflight@2.0.0 test
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/Users/runner/work/focusflight/focusflight[39m
+
+ [32m✓[39m src/flight/path.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 372[2mms[22m[39m
+[90mstderr[2m | src/app.test.tsx[2m > [22m[2mvisits every screen, and switches language at once
+[22m[39mThe tag <search> is unrecognized in this browser. If you meant to render a React component, start its name with an uppercase letter.
+
+ [32m✓[39m src/flight/tiles.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 275[2mms[22m[39m
+ [32m✓[39m src/tear.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/flight/where.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 103[2mms[22m[39m
+ [32m✓[39m src/ticket.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 55[2mms[22m[39m
+ [32m✓[39m src/globe/math.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/app.test.tsx [2m([22m[2m15 tests[22m[2m)[22m[33m 5374[2mms[22m[39m
+   [33m[2m✓[22m[39m books a flight with the keyboard and sends exactly what was chosen[33m 920[2mms[22m[39m
+   [33m[2m✓[22m[39m departs once when the stub is torn by the button, however often it is asked[33m 1386[2mms[22m[39m
+   [33m[2m✓[22m[39m hands the buttons back when the tear is called off[33m 1968[2mms[22m[39m
+ [32m✓[39m src/globe/bc1.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/globe/craft.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/globe/pace.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/scales.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m11 passed[39m[22m[90m (11)[39m
+[2m      Tests [22m [1m[32m84 passed[39m[22m[90m (84)[39m
+[2m   Start at [22m 06:00:30
+[2m   Duration [22m 9.66s[2m (environment 55%, tests 37%, import 4%, transform 3%)[22m
+
+[2mEnvironment [22m [33mjsdom was created 11 times[39m[2m · 9.37s total, 55% of tracked time[22m
+[2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+

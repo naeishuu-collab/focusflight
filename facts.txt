@@ -1,0 +1,4 @@
+out/FocusFlight_2.0.0_mac_AppleSilicon.dmg 16754308
+Applications
+FocusFlight.app
+arm64
