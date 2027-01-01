@@ -23,14 +23,14 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: mkdir -p out && rustup update stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npm ci
-      - name: Tests
-        run: |
-          (npm run typecheck && npm test) 2>&1 | tee out/page.log
-          (cd src-tauri && cargo test --locked) 2>&1 | tee out/rust.log
-      - name: Licences
+      - name: Licences # the Rust build wants the file
         run: |
           (cd src-tauri && cargo fetch --locked)
           node tools/notices.mjs src-tauri/installer/THIRD-PARTY-NOTICES.txt
+      - name: Tests
+        run: |
+          (npm run build && npm test) 2>&1 | tee out/page.log
+          (cd src-tauri && cargo test --locked) 2>&1 | tee out/rust.log
       - name: Build
         run: |
           for t in aarch64 x86_64; do
