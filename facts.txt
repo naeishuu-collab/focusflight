@@ -1,0 +1,4 @@
+out/FocusFlight_2.0.0_mac_Intel.dmg 17429074
+Applications
+FocusFlight.app
+x86_64
