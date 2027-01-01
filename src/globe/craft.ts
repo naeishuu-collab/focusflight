@@ -27,6 +27,7 @@ export class Craft {
     this.group.add(model)
     model.updateMatrixWorld(true)
     let nose = 0
+    const bends: Mesh[] = []
     model.traverse((o) => {
       const { name } = o
       const part = /^(flap|slat|spoiler|aileron|gear_door|gear)/.exec(name)?.[1]
@@ -42,31 +43,35 @@ export class Craft {
       if (name.startsWith('light_')) this.glow(name, o.position)
       if (!(o instanceof Mesh)) return
       o.castShadow = o.receiveShadow = true
-      const m = o.material as MeshStandardMaterial
       const body = name === 'body' || o.parent?.name === 'body'
-      this.finish(m, body)
-      if (body) { nose = Math.max(nose, -metres(o).z) }
+      // The flaps share the wing's paint but must not bend with it, so the body gets its own.
+      if (body) o.material = (o.material as MeshStandardMaterial).clone()
+      this.finish(o.material as MeshStandardMaterial)
+      if (body) { bends.push(o); nose = Math.max(nose, -metres(o).z) }
     })
     this.nose = nose
+    // Everything ahead of this is wing, and behind it tail, on all three types.
+    const tail = Math.max(...bends.map((o) => o.geometry.boundingBox!.max.x)) / 2
+    for (const o of bends) this.bend(o.material as MeshStandardMaterial, tail)
   }
 
-  private finish(m: MeshStandardMaterial, bends: boolean) {
-    if (m.userData.done) return
-    m.userData.done = true
+  private finish(m: MeshStandardMaterial) {
     m.envMapIntensity = 1
     if (m.name === 'window') { this.panes.push(m); m.emissive.set(1, 0.78, 0.5) }
     if (m.name === 'skin') m.roughness = 0.34
     if (m.name === 'navy') m.roughness = 0.45
     if (m.name === 'wing') m.roughness = 0.42
-    // Only the body holds the wing itself; flaps and slats ride on it whole.
-    if (bends) {
-      m.onBeforeCompile = (s) => {
-        s.uniforms.flex = this.flex
-        s.vertexShader = 'uniform float flex;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-          float out_ = max(abs(transformed.x) - 2.2, 0.0) / 15.0;
-          transformed.y += flex * out_ * out_ * step(transformed.z, 9.0);`)
-      }
+  }
+
+  /** Only the body holds the wing itself; flaps and slats ride on it whole. */
+  private bend(m: MeshStandardMaterial, tail: number) {
+    m.onBeforeCompile = (s) => {
+      s.uniforms.flex = this.flex
+      s.vertexShader = 'uniform float flex;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float out_ = max(abs(transformed.x) - 2.2, 0.0) / 15.0;
+        transformed.y += flex * out_ * out_ * step(transformed.z, ${tail.toFixed(2)});`)
     }
+    m.customProgramCacheKey = () => `bend ${tail.toFixed(2)}`
   }
 
   private glow(name: string, at: Vector3) {
