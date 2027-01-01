@@ -1,0 +1,206 @@
+HND	東京 羽田
+NRT	東京 成田
+ITM	大阪 伊丹
+KIX	大阪 関西
+UKB	神戸
+NGO	名古屋 中部
+NKM	名古屋 小牧
+CTS	札幌 新千歳
+OKD	札幌 丘珠
+FUK	福岡
+OKA	沖縄 那覇
+SDJ	仙台
+HIJ	広島
+KOJ	鹿児島
+KMI	宮崎
+KMJ	熊本
+NGS	長崎
+OIT	大分
+HSG	佐賀
+KKJ	北九州
+TAK	高松
+MYJ	松山
+KCZ	高知
+TKS	徳島
+OKJ	岡山
+UBJ	山口宇部
+IWK	岩国
+TTJ	鳥取
+YGJ	米子
+IZO	出雲
+KMQ	小松 金沢
+TOY	富山
+KIJ	新潟
+FSZ	静岡
+IBR	茨城
+AOJ	青森
+MSJ	三沢
+AXT	秋田
+HNA	花巻 岩手
+GAJ	山形
+SYO	庄内
+FKS	福島
+HKD	函館
+AKJ	旭川
+KUH	釧路
+OBO	帯広
+MMB	女満別
+SHB	中標津
+WKJ	稚内
+MBE	紋別
+ISG	石垣
+MMY	宮古
+ASJ	奄美
+SHM	南紀白浜
+MMJ	松本
+ICN	ソウル 仁川
+GMP	ソウル 金浦
+PUS	釜山
+CJU	済州
+TPE	台北 桃園
+TSA	台北 松山
+KHH	高雄
+HKG	香港
+MFM	マカオ
+PEK	北京 首都
+PKX	北京 大興
+PVG	上海 浦東
+SHA	上海 虹橋
+CAN	広州
+SZX	深圳
+CTU	成都
+TFU	成都 天府
+XIY	西安
+HGH	杭州
+DLC	大連
+TAO	青島
+UBN	ウランバートル
+BKK	バンコク
+DMK	バンコク ドンムアン
+CNX	チェンマイ
+HKT	プーケット
+SIN	シンガポール
+KUL	クアラルンプール
+CGK	ジャカルタ
+DPS	バリ デンパサール
+MNL	マニラ
+CEB	セブ
+SGN	ホーチミン
+HAN	ハノイ
+DAD	ダナン
+KTI	プノンペン
+RGN	ヤンゴン
+KTM	カトマンズ
+DEL	デリー
+BOM	ムンバイ
+BLR	バンガロール
+MAA	チェンナイ
+CCU	コルカタ
+CMB	コロンボ
+MLE	マレ モルディブ
+DAC	ダッカ
+DXB	ドバイ
+AUH	アブダビ
+DOH	ドーハ
+IST	イスタンブール
+TLV	テルアビブ
+RUH	リヤド
+JED	ジッダ
+CAI	カイロ
+CPT	ケープタウン
+JNB	ヨハネスブルグ
+NBO	ナイロビ
+ADD	アディスアベバ
+CMN	カサブランカ
+RAK	マラケシュ
+LOS	ラゴス
+LHR	ロンドン ヒースロー
+LGW	ロンドン ガトウィック
+CDG	パリ シャルル・ド・ゴール
+ORY	パリ オルリー
+FRA	フランクフルト
+MUC	ミュンヘン
+BER	ベルリン
+HAM	ハンブルク
+AMS	アムステルダム
+BRU	ブリュッセル
+ZRH	チューリッヒ
+GVA	ジュネーブ
+VIE	ウィーン
+PRG	プラハ
+BUD	ブダペスト
+WAW	ワルシャワ
+CPH	コペンハーゲン
+ARN	ストックホルム
+OSL	オスロ
+BGO	ベルゲン
+HEL	ヘルシンキ
+KEF	レイキャビク
+DUB	ダブリン
+EDI	エディンバラ
+MAN	マンチェスター
+MAD	マドリード
+BCN	バルセロナ
+LIS	リスボン
+OPO	ポルト
+FCO	ローマ
+MXP	ミラノ
+VCE	ヴェネツィア
+FLR	フィレンツェ
+NAP	ナポリ
+ATH	アテネ
+JTR	サントリーニ
+NCE	ニース
+DBV	ドゥブロヴニク
+JFK	ニューヨーク JFK
+EWR	ニューアーク
+LGA	ニューヨーク ラガーディア
+BOS	ボストン
+IAD	ワシントン ダレス
+DCA	ワシントン レーガン
+ORD	シカゴ
+DTW	デトロイト
+ATL	アトランタ
+MIA	マイアミ
+MCO	オーランド
+DFW	ダラス
+IAH	ヒューストン
+DEN	デンバー
+LAS	ラスベガス
+LAX	ロサンゼルス
+SFO	サンフランシスコ
+SJC	サンノゼ
+SAN	サンディエゴ
+SEA	シアトル
+PDX	ポートランド
+ANC	アンカレッジ
+HNL	ホノルル
+KOA	コナ
+OGG	マウイ カフルイ
+GUM	グアム
+YVR	バンクーバー
+YYZ	トロント
+YUL	モントリオール
+YYC	カルガリー
+MEX	メキシコシティ
+CUN	カンクン
+HAV	ハバナ
+LIM	リマ
+CUZ	クスコ
+BOG	ボゴタ
+GRU	サンパウロ
+GIG	リオデジャネイロ
+EZE	ブエノスアイレス
+SCL	サンティアゴ
+SYD	シドニー
+MEL	メルボルン
+BNE	ブリスベン
+CNS	ケアンズ
+OOL	ゴールドコースト
+PER	パース
+AKL	オークランド
+CHC	クライストチャーチ
+ZQN	クイーンズタウン
+NAN	ナンディ フィジー
+PPT	タヒチ パペーテ
+NOU	ヌメア
