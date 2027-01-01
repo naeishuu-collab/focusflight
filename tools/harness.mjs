@@ -119,9 +119,16 @@ function backend(options) {
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
 }
 
+/** What the stand-in starts from. */
+function flight(rest = {}) {
+  return { airports: AIRPORTS, minutes: 25, from: 'HND', to: 'CTS', aircraft: 'kamome', settings: {}, legs: legs(rest.minutes ?? 25), runways: Object.fromEntries(readFileSync(new URL('../src-tauri/assets/runways.tsv', import.meta.url), 'utf8').split('\n').map((l) => l.split('\t')).filter((l) => l[0] in AIRPORTS).map(([i, a, b, ...n]) => { const [heading, length, width, elevation, lat, lon] = n.map(Number); return [i, { ends: [a, b], heading, length, width, elevation, lat, lon }] })), ...rest }
+}
+
+/** The stand-in as a script, for a browser that is not driven from here. */
+export const standIn = (rest) => `(${backend})(${JSON.stringify(flight(rest))})`
+
 export async function openPage({ width = 1240, height = 800, scale = 1, port = 9444, url = 'http://localhost:5173', dark = false, reduce = false, ...rest } = {}) {
-  const options = { airports: AIRPORTS, minutes: 25, from: 'HND', to: 'CTS', aircraft: 'kamome', settings: {}, legs: legs(rest.minutes ?? 25), runways: Object.fromEntries(readFileSync(new URL('../src-tauri/assets/runways.tsv', import.meta.url), 'utf8').split('\n').map((l) => l.split('\t')).filter((l) => l[0] in AIRPORTS).map(([i, a, b, ...n]) => { const [heading, length, width, elevation, lat, lon] = n.map(Number); return [i, { ends: [a, b], heading, length, width, elevation, lat, lon }] })), ...rest }
-  options.tilePort = port + 1000
+  const options = { ...flight(rest), tilePort: port + 1000 }
   const tiles = createServer((q, s) => { const [k, ...n] = q.url.slice(1).split('/'); tileFrom(k, ...n.map(Number)).then((b) => { s.writeHead(200, { 'access-control-allow-origin': '*' }); s.end(b) }, () => { s.writeHead(502, { 'access-control-allow-origin': '*' }); s.end() }) }).listen(options.tilePort)
   const edge = spawn(EDGE, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'ff-'))}`, '--no-first-run', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', 'about:blank'], { stdio: 'ignore' })
   const page = await connect(port)

@@ -1,0 +1,24 @@
+# Pictures of the page in the Mac's own browser engine, in a few minutes. Runs for a push to look/…; they come back on `look-out`.
+name: mac-look
+on:
+  push:
+    branches: ['look/**']
+permissions:
+  contents: write
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: |
+          mkdir -p out && (npm run dev > out/dev.log 2>&1 &) && sleep 4
+          node tools/mac-look.mjs out 2>&1 | tee out/look.log
+      - if: always()
+        run: |
+          cd out && rm -f look in.js && git init -q -b look-out && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Look at $GITHUB_SHA"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64)" push -qf "https://github.com/$GITHUB_REPOSITORY" look-out
