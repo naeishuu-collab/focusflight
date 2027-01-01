@@ -232,6 +232,8 @@ export class World {
       const s = this.shared
       this.cabin = new ShaderMaterial({
         vertexShader: cabinVert, fragmentShader: cabinFrag, transparent: true, side: DoubleSide, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
+        // The canvas stays opaque: a wall of colour with no alpha is black to WebKit.
+        blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
         uniforms: { plate: { value: null }, mask: { value: null }, head: { value: new Vector3() }, hand: { value: 1 }, skyIn: { value: new Vector3() }, lampIn: { value: new Vector3() }, sunIn: { value: new Vector3() }, exposure: s.exposure, time: s.time, wet: { value: 0 }, wind: { value: 0 }, aspect: { value: 1.78 } },
       })
       jobs.push(Promise.all([this.image('cabin.webp'), this.image('cabin-mask.webp'), this.assets('cabin-depth.bin')]).then(([p, m, far]) => {
