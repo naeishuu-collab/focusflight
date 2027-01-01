@@ -10,7 +10,7 @@ let leaving = 0
 
 function borrow() {
   clearTimeout(leaving)
-  return (shared ??= import('./globe/engine').then(({ Globe }) => new Globe(api.texture)))
+  return (shared ??= import('./globe/engine').then(({ Globe }) => new Globe(api)))
 }
 
 export function giveBack(ms = 15_000) {
@@ -18,31 +18,45 @@ export function giveBack(ms = 15_000) {
   leaving = window.setTimeout(() => { shared?.then((g) => g.dispose()); shared = null }, ms)
 }
 
-type Props = Omit<View, 'fps' | 'quality'> & { label: string; keys?: boolean }
+/** For the developer's overlay: what the picture on screen was drawn from. */
+export const readout = async () => (await shared)?.readout
 
-export function Globe({ label, keys, ...view }: Props) {
+type Props = Omit<View, 'fps' | 'quality' | 'calm' | 'online'> & { label: string; keys?: boolean; onPick?: (iata: string) => void }
+
+export function Globe({ label, keys, onPick, ...view }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const engine = useRef<Engine | null>(null)
   const fps = useStore((s) => s.settings.fps)
   const quality = useStore((s) => s.settings.quality)
-  const full = { ...view, fps, quality }
+  const calm = useStore((s) => s.settings.calm)
+  const online = useStore((s) => s.settings.earth === 'online')
+  const full = { ...view, fps, quality, calm, online }
   const latest = useRef(full)
   latest.current = full
   const key = JSON.stringify(full)
+  const pick = useRef(onPick)
+  pick.current = onPick
 
   useEffect(() => {
     let gone = false
     borrow().then((g) => {
       if (gone) return
       engine.current = g
+      g.pick = (iata) => pick.current?.(iata)
       g.attach(host.current!)
       g.set(latest.current)
     }).catch((e) => { console.error(e); host.current?.classList.add('failed') })
-    const wake = () => { if (!document.hidden) engine.current?.poke() }
+    let nap = 0
+    const wake = () => {
+      clearTimeout(nap)
+      if (!document.hidden) engine.current?.wake()
+      else nap = window.setTimeout(() => engine.current?.rest(), 20_000)
+    }
     document.addEventListener('visibilitychange', wake)
     return () => {
       gone = true
       document.removeEventListener('visibilitychange', wake)
+      clearTimeout(nap)
       engine.current?.detach()
       engine.current = null
       giveBack()

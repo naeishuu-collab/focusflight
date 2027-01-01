@@ -9,12 +9,12 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::audio::{self, Chime, Msg};
+use crate::audio::{self, Msg, Sound};
 use crate::db::{Arrival, Db, wall};
 use crate::guard::Guard;
 use crate::session::{Pause, Phase, Session};
 use crate::settings::Settings;
-use crate::{shell, win};
+use crate::{legs, shell, win};
 
 const CHECKPOINT_MS: u64 = 60_000;
 
@@ -32,6 +32,8 @@ pub struct Engine {
     pub session: Option<Session>,
     pub arrival: Option<Arrival>,
     pub released: bool,
+    /// Departure and arrival the user chose not to watch on this flight.
+    pub skip: [bool; 2],
     /// Phase and running flag that side effects have already been run for.
     seen: Option<(Phase, bool)>,
     saved_at: u64,
@@ -49,6 +51,8 @@ pub struct View {
     running: bool,
     paused: Option<Pause>,
     guarded: bool,
+    /// Focus time at which each leg ends; see legs.rs.
+    legs: [u64; legs::LEGS],
 }
 
 #[derive(Clone, Serialize)]
@@ -83,12 +87,24 @@ impl App {
         *self.settings.lock().unwrap() = s;
     }
 
-    fn sound(&self, m: Msg) {
+    pub fn sound(&self, m: Msg) {
         let _ = self.audio.lock().unwrap().send(m);
     }
 }
 
 impl Engine {
+    fn legs(&self, s: &Session, ceremony: bool) -> [u64; legs::LEGS] {
+        legs::ends(s.plan.focus_ms, self.skip.map(|x| x || !ceremony))
+    }
+
+    /// Leaves out whichever end of the flight is being shown.
+    pub fn skip(&mut self, now: u64) {
+        if let Some(s) = &self.session {
+            let at = legs::locate(&self.legs(s, true), s.position(now).focus_ms as f64).0;
+            self.skip[(at >= legs::CRUISE) as usize] = true;
+        }
+    }
+
     pub fn with(&mut self, f: impl FnOnce(&mut Session)) -> Result<(), String> {
         self.session.as_mut().map(f).ok_or_else(|| "no-flight".into())
     }
@@ -102,8 +118,10 @@ pub fn step(
     let st = app.state::<App>();
     let mut eng = st.engine.lock().unwrap();
     change(&mut eng, win::awake_ms())?;
-    settle(app, &st, &mut eng)?;
+    // The engine thread is told first: whatever could not be written, it will try again.
+    let done = settle(app, &st, &mut eng);
     st.wake.notify_all();
+    done?;
     Ok(view(&st, &eng))
 }
 
@@ -128,6 +146,7 @@ pub fn spawn(app: AppHandle) {
 
 fn view(st: &App, eng: &Engine) -> Snapshot {
     let guarded = guarded(st, eng);
+    let ceremony = st.settings.lock().unwrap().ceremony;
     Snapshot {
         session: eng.session.as_ref().map(|s| {
             let at = s.position(win::awake_ms());
@@ -139,6 +158,7 @@ fn view(st: &App, eng: &Engine) -> Snapshot {
                 running: s.running(),
                 paused: s.paused(),
                 guarded,
+                legs: eng.legs(s, ceremony),
             }
         }),
         arrival: eng.arrival.clone(),
@@ -174,7 +194,7 @@ fn settle(app: &AppHandle, st: &App, eng: &mut MutexGuard<Engine>) -> Result<Opt
 
     let key = eng.session.as_ref().map(|s| (s.position(now).phase, s.running()));
     let changed = key != eng.seen;
-    let mut lost = false;
+    let (mut lost, mut unsaved) = (false, false);
     if let Some(s) = eng.session.clone() {
         let mut db = st.db.lock().unwrap();
         if s.finished() {
@@ -183,8 +203,15 @@ fn settle(app: &AppHandle, st: &App, eng: &mut MutexGuard<Engine>) -> Result<Opt
             eng.arrival = arrival;
             eng.session = None;
         } else if changed || now.saturating_sub(eng.saved_at) >= CHECKPOINT_MS {
-            db.save_active(&s.checkpoint(now)).map_err(|e| e.to_string())?;
-            eng.saved_at = now;
+            // A full disk must not stop the flight, which goes on in memory. Try again soon.
+            match db.save_active(&s.checkpoint(now)) {
+                Ok(()) => eng.saved_at = now,
+                Err(e) => {
+                    eprintln!("checkpoint: {e}");
+                    eng.saved_at = 0;
+                    unsaved = true;
+                }
+            }
         }
     }
 
@@ -192,6 +219,19 @@ fn settle(app: &AppHandle, st: &App, eng: &mut MutexGuard<Engine>) -> Result<Opt
     let volume = if set.muted { 0.0 } else { set.volume * set.volume };
     st.sound(Msg::Mix(set.mix.map(|g| g * volume)));
     st.sound(Msg::Mute(volume == 0.0));
+    let loud = volume.sqrt();
+    let on = |yes: bool| if yes { loud } else { 0.0 };
+    st.sound(Msg::Parts(on(set.flight_sounds), on(set.effects)));
+    st.sound(Msg::Flight(
+        eng.session.as_ref().filter(|_| set.flight_sounds).map(|s| {
+            let at = s.position(now);
+            audio::Flight {
+                ends: eng.legs(s, set.ceremony),
+                focus_ms: at.focus_ms,
+                moving: at.phase != Phase::Break,
+            }
+        }),
+    ));
     st.sound(Msg::Play(eng.session.as_ref().is_some_and(Session::running)));
 
     let block = guarded(st, eng).then(|| set.block.clone());
@@ -212,21 +252,21 @@ fn settle(app: &AppHandle, st: &App, eng: &mut MutexGuard<Engine>) -> Result<Opt
         eng.seen = eng.session.as_ref().and(key);
         let (phase, _) = key.unwrap_or((Phase::Cancelled, false));
         let chime = match (before, phase) {
-            (None, Phase::Boarding) => Some(Chime::Boarding),
-            (Some(Phase::Boarding), Phase::Takeoff) => Some(Chime::Takeoff),
-            (Some(Phase::Takeoff | Phase::Cruise | Phase::Landing), Phase::Break) => Some(Chime::Break),
-            (Some(Phase::Break), Phase::Takeoff | Phase::Cruise | Phase::Landing) => Some(Chime::Boarding),
-            (Some(_), Phase::Completed) if !lost => Some(Chime::Arrival),
+            (None, Phase::Boarding) => Some(Sound::Boarding),
+            (Some(Phase::Boarding), Phase::Takeoff) => Some(Sound::Depart),
+            (Some(Phase::Takeoff | Phase::Cruise | Phase::Landing), Phase::Break) => Some(Sound::Break),
+            (Some(Phase::Break), Phase::Takeoff | Phase::Cruise | Phase::Landing) => Some(Sound::Boarding),
+            (Some(_), Phase::Completed) if !lost => Some(Sound::Arrival),
             _ => None,
         };
         if let Some(c) = chime {
             if set.effects {
-                st.sound(Msg::Chime(c, volume.sqrt()));
+                st.sound(Msg::Chime(c, loud));
             }
             let key = match (c, before) {
-                (Chime::Break, _) => Some("break"),
-                (Chime::Boarding, Some(Phase::Break)) => Some("back"),
-                (Chime::Arrival, _) => Some("arrival"),
+                (Sound::Break, _) => Some("break"),
+                (Sound::Boarding, Some(Phase::Break)) => Some("back"),
+                (Sound::Arrival, _) => Some("arrival"),
                 _ => None,
             };
             if let Some(k) = key.filter(|_| set.notify) {
@@ -240,7 +280,11 @@ fn settle(app: &AppHandle, st: &App, eng: &mut MutexGuard<Engine>) -> Result<Opt
 
     Ok(eng.session.as_ref().filter(|s| s.running()).map(|s| {
         let left = s.position(now).phase_left_ms;
-        let save = CHECKPOINT_MS.saturating_sub(now.saturating_sub(eng.saved_at));
+        let save = if unsaved {
+            5_000
+        } else {
+            CHECKPOINT_MS.saturating_sub(now.saturating_sub(eng.saved_at))
+        };
         // The clock ticks in milliseconds; one more avoids waking just short.
         left.min(save) + 1
     }))

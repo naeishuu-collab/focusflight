@@ -1,6 +1,8 @@
 import type { Airport } from './ipc'
 import { get, t } from './store'
 
+export const mac = /Macintosh/.test(navigator.userAgent)
+
 const en = () => get().settings.lang === 'en'
 const locale = () => (en() ? 'en-GB' : 'ja-JP')
 
@@ -68,11 +70,6 @@ export function achievement(k: string): [string, string] {
     dawn: [t('始発便', 'First departure'), t('朝4時から7時に出発して完了', 'Depart between 4 and 7 am')],
     night: [t('夜行便', 'Red-eye'), t('夜22時から4時に出発して完了', 'Depart between 10 pm and 4 am')],
   } as Record<string, [string, string]>)[k] ?? [k, '']
-}
-
-/** Simulated, for atmosphere: height in metres and speed in km/h. */
-export function instruments(climbed: number) {
-  return { altitude: Math.round((climbed * 11_000) / 50) * 50, speed: Math.round((260 + 640 * climbed) / 5) * 5 }
 }
 
 /** 0 on the ground, 1 at cruise: climbs over the first fifth, descends over the last. */

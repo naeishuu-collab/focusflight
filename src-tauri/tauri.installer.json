@@ -1,0 +1,19 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Kumoji",
+    "shortDescription": "空の旅で集中するフォーカスタイマー",
+    "resources": { "installer/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Japanese", "English"],
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer/hooks.nsh"
+      }
+    }
+  }
+}

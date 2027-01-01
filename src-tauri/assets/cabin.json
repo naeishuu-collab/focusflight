@@ -1,0 +1,19 @@
+{
+  "width": 2560,
+  "height": 1440,
+  "fovY": 50.0,
+  "yawDeg": 8.0,
+  "pitchDeg": 0.0,
+  "shiftX": 0.0039,
+  "shiftY": -0.105,
+  "scaleA": 0.329913,
+  "scaleB": 0.15357,
+  "scaleC": 2.259878,
+  "opening": [
+    0.35156,
+    0.06667,
+    0.65156,
+    0.93403
+  ],
+  "seatSide": "R"
+}

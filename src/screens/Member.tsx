@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { achievement, city, country, date, number, tier } from '../format'
+import { achievement, city, country, date, number, tier, span } from '../format'
 import { api, type Member as Data } from '../ipc'
 import { fail, t } from '../store'
 import { Icon } from '../ui'
@@ -37,7 +37,7 @@ export function Member() {
             <p><span>{t(`${number(miles)}マイル`, `${number(miles)} miles`)}</span>{m.since && <span>{t(`${date(m.since)}入会`, `Since ${date(m.since)}`)}</span>}</p>
           </article>
           <p className="lead">{next
-            ? t(`${tier(next[0])}まで、あと${number(next[1] - miles)}マイル。集中およそ${number(Math.ceil((next[1] - miles) / 12))}分です。`, `${number(next[1] - miles)} miles to ${tier(next[0])}, about ${number(Math.ceil((next[1] - miles) / 12))} minutes of focus.`)
+            ? t(`${tier(next[0])}まで、あと${number(next[1] - miles)}マイル。集中およそ${span(Math.ceil((next[1] - miles) / 12) * 60_000)}です。`, `${number(next[1] - miles)} miles to ${tier(next[0])}, about ${span(Math.ceil((next[1] - miles) / 12) * 60_000)} of focus.`)
             : t('いちばん高い雲まで届きました。', 'You have reached the highest clouds there are.')}</p>
         </div>
         <div className="scale" style={{ '--rise': rise(miles, m.tiers) } as React.CSSProperties}>

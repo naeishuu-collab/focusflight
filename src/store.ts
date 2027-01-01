@@ -2,7 +2,10 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api, type Airport, type Session, type Settings, type Snapshot } from './ipc'
 
-export type Screen = 'home' | 'book' | 'log' | 'stats' | 'member' | 'settings' | 'flight'
+export type Screen = 'home' | 'book' | 'passport' | 'settings' | 'flight'
+export type Tab = 'stamps' | 'log' | 'stats' | 'member'
+/** How the traveller likes the view on this flight. It lasts from the gate to the arrival. */
+export interface Look { side: 'left' | 'right'; hour: string; weather: string; lamp: string }
 
 interface State {
   settings: Settings
@@ -16,7 +19,14 @@ interface State {
   notice: string
   /** Destination handed from Home to the booking screen. */
   dest: Airport | null
+  /** The open page of the passport. */
+  tab: Tab
+  look: Look
+  /** Nothing but the view. */
+  bare: boolean
 }
+
+const FRESH: Look = { side: 'right', hour: 'auto', weather: 'auto', lamp: 'auto' }
 
 let state: State | null = null
 const listeners = new Set<() => void>()
@@ -34,6 +44,8 @@ export function useStore<T>(pick: (s: State) => T): T {
 export function apply({ session, arrival }: Snapshot) {
   const was = state!
   const patch: Partial<State> = { session, arrival, at: performance.now() }
+  // Row letters run from A at the left window to K at the right one.
+  if (session && session.id !== was.session?.id) Object.assign(patch, { look: { ...FRESH, side: session.seat.endsWith('A') ? 'left' : 'right' }, bare: false })
   // A flight that begins, lands or is recovered takes over the window.
   if ((session && session.id !== was.session?.id) || (arrival && !was.arrival)) patch.screen = 'flight'
   else if (!session && !arrival && was.screen === 'flight') patch.screen = 'home'
@@ -50,7 +62,7 @@ export const fail = (e: unknown) => {
 
 export async function start() {
   const { snapshot, ...rest } = await api.boot()
-  state = { ...rest, session: null, arrival: null, at: 0, screen: 'home', notice: '', dest: null }
+  state = { ...rest, session: null, arrival: null, at: 0, screen: 'home', notice: '', dest: null, tab: 'stamps', look: FRESH, bare: false }
   apply(snapshot)
   listen<Snapshot>('session', (e) => apply(e.payload))
   listen<string>('blocked', (e) => set({ notice: t(`${e.payload} は着陸まで開けません。`, `${e.payload} is off limits until you land.`) }))

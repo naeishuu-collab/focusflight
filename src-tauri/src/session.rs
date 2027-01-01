@@ -69,6 +69,13 @@ pub struct Session {
     pub plan: Plan,
     /// Wall-clock seconds, for the log only. Never used to measure focus.
     pub departed_at: Option<i64>,
+    /// Printed on the boarding pass: who flies, when it was issued, when it is due in. Wall-clock seconds.
+    #[serde(default)]
+    pub passenger: String,
+    #[serde(default)]
+    pub issued_at: i64,
+    #[serde(default)]
+    pub due_at: i64,
     status: Status,
     /// Timeline (focus plus breaks) banked before `running_since`.
     banked_ms: u64,
@@ -84,6 +91,9 @@ pub struct Position {
     /// Until the next phase or break boundary.
     pub phase_left_ms: u64,
 }
+
+/// Seconds from boarding to departure on the printed pass. ticket.ts has the same.
+const GATE_S: i64 = 120;
 
 impl Plan {
     fn breaks(&self) -> u64 {
@@ -146,10 +156,21 @@ impl Session {
             seat,
             plan,
             departed_at: None,
+            passenger: String::new(),
+            issued_at: 0,
+            due_at: 0,
             status: Status::Boarding,
             banked_ms: 0,
             running_since: None,
         }
+    }
+
+    /// Prints the pass. It leaves `GATE_S` after boarding begins and is due after its focus and breaks.
+    pub fn issue(mut self, passenger: String, wall: i64) -> Self {
+        self.passenger = passenger;
+        self.issued_at = wall;
+        self.due_at = wall + GATE_S + (self.plan.timeline_ms() / 1000) as i64;
+        self
     }
 
     fn timeline(&self, now: u64) -> u64 {

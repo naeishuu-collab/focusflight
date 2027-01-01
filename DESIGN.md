@@ -23,6 +23,7 @@ colors:
   night-panel: "#1b1e22"
   mini: "#101215"
   pass-paper: "#fdfdfc"
+  passport-paper: "#f3efe4"
   pass-navy: "#16365c"
   pass-cut: "#b9bec4"
   pass-shadow: "#0b1a2b2b"
@@ -42,37 +43,37 @@ colors:
 typography:
   hero:
     fontFamily: "'Segoe UI Variable Display', 'Noto Sans JP', 'Yu Gothic UI', 'Segoe UI', sans-serif"
-    fontSize: "56px"
+    fontSize: "clamp(46px, 5.6vw, 76px)"
     fontWeight: 600
-    lineHeight: 1.22
-    letterSpacing: "-.02em"
+    lineHeight: 1.1
+    letterSpacing: "-.03em"
   headline:
-    fontSize: "44px"
+    fontSize: "48px"
     fontWeight: 600
-    lineHeight: 1.22
-    letterSpacing: "-.02em"
+    lineHeight: 1.16
+    letterSpacing: "-.022em"
   title:
-    fontSize: "21px"
+    fontSize: "24px"
     fontWeight: 600
-    lineHeight: 1.35
+    lineHeight: 1.3
     letterSpacing: "-.01em"
   body:
     fontFamily: "'Segoe UI Variable Text', 'Noto Sans JP', 'Yu Gothic UI', 'Segoe UI', sans-serif"
-    fontSize: "15px"
+    fontSize: "16px"
     fontWeight: 400
     lineHeight: 1.6
   label:
-    fontSize: "13.5px"
+    fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.6
   airport-code:
-    fontSize: "72px"
+    fontSize: "54px"
     fontWeight: 600
-    lineHeight: 1
+    lineHeight: 1.05
     letterSpacing: "-.035em"
   flight-clock:
-    fontSize: "92px"
-    fontWeight: 300
+    fontSize: "58px"
+    fontWeight: 400
     lineHeight: 1
     letterSpacing: "-.035em"
   hero-short:
@@ -81,7 +82,7 @@ typography:
     fontSize: "60px"
     lineHeight: 1.1
   lead:
-    fontSize: "18px"
+    fontSize: "20px"
   place:
     fontSize: "16px"
   note:
@@ -101,29 +102,28 @@ rounded:
   panel: "14px"
   pass: "16px"
   card: "18px"
-  button: "22px"
+  button: "23px"
 components:
   button-primary:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.page}"
     rounded: "{rounded.button}"
-    padding: "0 22px"
-    height: "44px"
+    padding: "0 24px"
+    height: "46px"
   button-quiet:
     backgroundColor: "{colors.mist}"
     textColor: "{colors.ink}"
     rounded: "{rounded.button}"
-    padding: "0 22px"
-    height: "44px"
+    padding: "0 24px"
+    height: "46px"
   button-quiet-hover:
     backgroundColor: "{colors.mist-2}"
   nav-item:
     textColor: "{colors.grey}"
-    rounded: "{rounded.card}"
-    padding: "0 15px"
-    height: "36px"
+    rounded: "{rounded.airport}"
+    padding: "0 14px"
+    height: "40px"
   nav-item-current:
-    backgroundColor: "{colors.mist}"
     textColor: "{colors.ink}"
   chip:
     backgroundColor: "{colors.mist}"
@@ -161,7 +161,9 @@ components:
 
 **Creative North Star: 「窓の外が主役」**
 
-主役は地球の写真と大きな文字。UI は白、黒、グレーだけにし、色は「いま飛んでいる」ことに使う。地上の画面は静かな紙、飛行中はテーマにかかわらず全面が宇宙になり、操作がなければ UI は退く。
+主役は地球の写真と大きな文字。UI は白、黒、グレーだけにし、色は「いま飛んでいる」ことに使う。ホーム、予約、搭乗、飛行中、到着は、テーマにかかわらず全面が宇宙か窓の外の景色になり、操作がなければ UI は退く。記録と設定は静かな紙。
+
+1画面にひとつの主題、ひとつの主操作。文字は大きく、余白は広く、説明は短く。段階ごとの気持ちを決めてある: 予約は期待、発券は特別感、搭乗は非日常、離陸は高揚、巡航は静けさ、着陸は達成への期待、到着は達成感、記録は努力の可視化。集中中に注意を引く演出、報酬、通知は足さない。
 
 ## Colors
 
@@ -173,7 +175,8 @@ components:
 - **紙と墨** (`page`, `ink`): 背景と文字。主ボタンと「選択中」は2色の反転で示す。
 - **霧** (`mist`, `mist-2`): 入力欄、控えめなボタン、選択行。`mist-2` は乗ったとき。
 - **夜の面** (`night-panel`): 飛行中のダイアログ、通知、グラフの吹き出し。
-- **搭乗券** (`pass-*`): 紙なので、暗いテーマでも変えない。
+- **宇宙** (`[data-stage]`): 地球を見せる画面の黒。テーマによらず同じで、変数を上書きする。
+- **搭乗券と旅券** (`pass-*`, `passport-paper`): 紙なので、暗いテーマでも変えない。スタンプのインクは6色で、街ごとに決まる。
 - **会員ランクの空**: 雲の名の色から `-low` へ、上から下のグラデーション。
 
 **The 誘導灯 Rule.** 橙は飛行と到達に使う。ボタンや選択中の項目は塗らない。
@@ -190,17 +193,18 @@ components:
 
 ## Layout
 
-- ナビは高さ 56px。本文は最大 1120px（設定は 860px）、左右 40px、区画の間隔 28px、左揃え。搭乗と到着だけ中央揃え。
+- ナビは高さ 52px。本文は最大 1120px（設定は 860px）、左右 40px、区画の間隔 28px。ホーム、搭乗、到着は中央揃え、ほかは左揃え。
+- 予約は左に 468px の机、右に地球。地球は机の後ろで消え、文字と重ならない。
 - 幅 1080px 以下で列と空港コードを、高さ 720px 以下で見出しと残り時間を縮める。列は崩さない。
 
 ## Elevation & Depth
 
-画面は平ら。影は、実物の紙（搭乗券、会員カード）と、重なって浮くもの（候補一覧、音の調整、通知、ダイアログ）にだけ付ける。
+画面は平ら。影は、実物の紙（搭乗券、到着の旅券、会員カード）と、重なって浮くもの（候補一覧、音の調整、通知、ダイアログ）にだけ付ける。
 
 ## Shapes
 
 - 押すものは両端が丸く、入力欄は `input`、浮く面は `panel` から `card`。区切りは 1px の罫線。
-- 搭乗券は半径 9px の切り欠きと破線のミシン目を持つ。
+- 搭乗券は 203.2×82.5 mm の厚紙で、角は 2.6 mm。ミシン目は 26 のつなぎ目。紙面の寸法はすべてミリで `src/ticket.ts` にある。
 - アイコンは `ui.tsx` の `Icon` だけを使う。
 
 ## Components
@@ -210,10 +214,15 @@ components:
 - **Segments**: 少数から1つ選ぶ。選択中だけ紙の色になって浮く。中身はラジオボタン。
 - **Inputs**: 枠線なしの霧の面で、項目名は上。スイッチはオンで墨。
 - **Navigation**: 文字だけ。飛行中は右端に便と誘導灯の点を示す。
-- **Boarding pass**: このアプリの看板。搭乗で半券がちぎれ、到着で印が押される。
-- **In flight**: 操作がないと計器と道具が消え、残り時間と進捗が残る。
+- **Boarding pass**: このアプリの看板。文字は Bahnschrift。大きく刷るのは区間、搭乗口、搭乗開始、座席だけ。航空会社の色は先に刷られ、便の情報はあとから黒一色で印字される。半券を手で引くと、角がめくれ、つなぎ目が一つずつ切れる。途中で離すと切れたところは切れたまま少し開き、続きから引ける。8割を超えて離すと残りが裂ける。
+- **Stamp**: 到着の印。形、インク、傾きは街から決まり、同じ街はいつも同じ印になる（`Stamp.tsx`）。
+- **Pins**: 地球の上の街。白は未訪問、橙は訪問済み。同じ街は机の一覧と検索でも選べるので、キーボードでは地球を通らない。
+- **景色の上の文字**: 白に、ぼけた影。影だけで読ませ、下に面を敷かない。
+- **出典**: 写真を映しているあいだ、画面の隅に `note` の大きさで常に示す。
+- **窓**: 視差は頭の動き（左右 3 cm、上下 3 mm）だけ。「動きを控えめにする」では止まる。
+- **In flight**: 景色だけの表示（H）では何も残さない。ふだんは、操作がないと計器と道具が消え、残り時間と進捗が残る。
 
-**動き**: 反応は 120〜200ms、画面の出入りは 500ms。大きな動きは、もぎり 620ms、到着印 420ms、昇格 900ms だけ。`prefers-reduced-motion` で止める。
+**動き**: 反応は 120〜200ms、画面の出入りは 500ms。大きな動きは、搭乗券の印刷 1.3 秒、半券が落ちる 640ms、到着印 500ms だけ。`prefers-reduced-motion` で止める。
 
 ## Do's and Don'ts
 
@@ -224,7 +233,7 @@ components:
 
 ### Don't:
 
-- **Don't** 搭乗券と会員カード以外をカードにしない。余白と罫線で分ける。
+- **Don't** 搭乗券、旅券、会員カード以外をカードにしない。余白と罫線で分ける。
 - **Don't** 装飾のグラデーション、発光、すりガラスを使わない。
 - **Don't** 大文字だけのラベル、等幅フォント、絵文字のアイコンを使わない。
 - **Don't** 白地に `lamp` で文字を書かない。

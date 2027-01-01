@@ -1,8 +1,10 @@
 // Rebuilds src-tauri/assets from public-domain sources. Only needed when the sources change.
-//   npm i --no-save sharp && node tools/build-assets.mjs <dir with day.jpg night.jpg airports.csv>
+//   npm i --no-save sharp && node tools/build-assets.mjs <dir with the files below> [part ...]
+// Parts: airports runways day night clouds height noise. None means all.
 // day.jpg    NASA Blue Marble NG, August, 21600x10800
 // night.jpg  NASA Black Marble 2016, grey, 3600x1800
-// airports.csv  OurAirports
+// airports.csv, runways.csv  OurAirports
+// ETOPO5.DAT  NOAA ETOPO5 elevation, 4320x2160, big-endian metres from 90N 0E
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -120,14 +122,64 @@ function clouds(w) {
   return sharp(img, { raw: { width: w, height: h, channels: 1 } })
 }
 
+// --- Relief: land height, as the square root of its share of 6000 m ------------
+async function height() {
+  const raw = readFileSync(join(src, 'ETOPO5.DAT')), W = 4320, H = 2160
+  const img = Buffer.alloc(W * H)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const m = raw.readInt16BE((y * W + ((x + W / 2) % W)) * 2) // the map starts at 180W
+    img[y * W + x] = 255 * Math.sqrt(Math.min(1, Math.max(0, m) / 6000))
+  }
+  const png = await sharp(img, { raw: { width: W, height: H, channels: 1 } }).blur(1).png().toBuffer()
+  await texture('earth-height.bc1', () => sharp(png), 2048)
+}
+
+// --- Cloud detail: a 64-cube of tiling Perlin-Worley noise, one byte a cell --------
+function noise() {
+  const n = 64, cells = {}, data = Buffer.alloc(n ** 3)
+  let s = 77
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647
+  for (const k of [4, 8, 16]) cells[k] = Array.from({ length: k ** 3 }, () => [rnd(), rnd(), rnd(), rnd()])
+  const at = (k, x, y, z) => cells[k][((z + k) % k) * k * k + ((y + k) % k) * k + ((x + k) % k)]
+  const worley = (k, x, y, z) => {
+    const X = Math.floor(x * k), Y = Math.floor(y * k), Z = Math.floor(z * k)
+    let d = 9
+    for (let c = -1; c < 2; c++) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) {
+      const p = at(k, X + a, Y + b, Z + c)
+      d = Math.min(d, (X + a + p[0] - x * k) ** 2 + (Y + b + p[1] - y * k) ** 2 + (Z + c + p[2] - z * k) ** 2)
+    }
+    return 1 - Math.min(1, Math.sqrt(d))
+  }
+  const ease = (t) => t * t * (3 - 2 * t)
+  const value = (k, x, y, z) => {
+    const X = Math.floor(x * k), Y = Math.floor(y * k), Z = Math.floor(z * k), u = ease(x * k - X), v = ease(y * k - Y), w = ease(z * k - Z)
+    let sum = 0
+    for (let c = 0; c < 2; c++) for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) sum += at(k, X + a, Y + b, Z + c)[3] * (a ? u : 1 - u) * (b ? v : 1 - v) * (c ? w : 1 - w)
+    return sum
+  }
+  let lo = 9, hi = -9
+  const f = new Float32Array(n ** 3)
+  for (let z = 0, i = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+    const p = [x / n, y / n, z / n]
+    f[i] = 0.35 * (0.6 * value(4, ...p) + 0.4 * value(8, ...p)) + 0.65 * (0.55 * worley(4, ...p) + 0.3 * worley(8, ...p) + 0.15 * worley(16, ...p))
+    lo = Math.min(lo, f[i]); hi = Math.max(hi, f[i])
+  }
+  for (let i = 0; i < f.length; i++) data[i] = (255 * (f[i] - lo)) / (hi - lo)
+  writeFileSync(new URL('cloud-noise.bin', out), data)
+  console.log('cloud-noise.bin', data.length)
+}
+
 // --- Airports ------------------------------------------------------------
-function airports() {
-  const rows = readFileSync(join(src, 'airports.csv'), 'utf8').split('\n').map((l) => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '').replace(/""/g, '"')))
+const table = (file) => {
+  const rows = readFileSync(join(src, file), 'utf8').split('\n').map((l) => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '').replace(/""/g, '"')))
   const col = Object.fromEntries(rows[0].map((n, i) => [n, i]))
+  return rows.slice(1).map((r) => (n) => (r[col[n]] ?? '').replace(/\s+/g, ' ').trim())
+}
+
+function airports() {
   const ja = Object.fromEntries(readFileSync(new URL('ja-cities.tsv', import.meta.url), 'utf8').trim().split(/\r?\n/).map((l) => l.split('\t')))
   const seen = new Set(), lines = []
-  for (const r of rows.slice(1)) {
-    const g = (n) => (r[col[n]] ?? '').replace(/\s+/g, ' ').trim()
+  for (const g of table('airports.csv')) {
     const iata = g('iata_code'), type = g('type')
     if (!/^[A-Z]{3}$/.test(iata) || g('scheduled_service') !== 'yes' || !/^(large|medium)_airport$/.test(type) || seen.has(iata)) continue
     seen.add(iata)
@@ -139,9 +191,34 @@ function airports() {
   console.log('airports', lines.length)
 }
 
-airports()
+/** The longest open hard runway of every airport we list: code, both ends, heading, length and width in metres, elevation, middle. */
+function runways() {
+  const ours = new Set(readFileSync(new URL('airports.tsv', out), 'utf8').split('\n').map((l) => l.slice(0, 3)).filter(Boolean))
+  const best = {}
+  for (const g of table('runways.csv')) {
+    const at = g('airport_ident'), feet = +g('length_ft')
+    if (g('closed') === '1' || !/^\d\d?[LRC]?$/.test(g('le_ident')) || !(feet > (best[at]?.feet ?? 0))) continue
+    const [a, b, c, d] = ['le_latitude_deg', 'le_longitude_deg', 'he_latitude_deg', 'he_longitude_deg'].map((k) => (g(k) ? +g(k) * Math.PI / 180 : NaN))
+    const drawn = (Math.atan2(Math.sin(d - b) * Math.cos(c), Math.cos(a) * Math.sin(c) - Math.sin(a) * Math.cos(c) * Math.cos(d - b)) * 180) / Math.PI
+    const heading = Number.isFinite(drawn) ? (drawn + 360) % 360 : +g('le_heading_degT') || parseInt(g('le_ident')) * 10
+    best[at] = { feet, line: [g('le_ident'), g('he_ident'), (Math.round(heading * 10) / 10 % 360).toFixed(1), Math.round(feet * 0.3048), Math.round((+g('width_ft') || 148) * 0.3048)], mid: Number.isFinite(drawn) && Math.abs(b - d) < 1 ? [(a + c) / 2, (b + d) / 2].map((v) => v * 180 / Math.PI) : null }
+  }
+  const lines = new Map()
+  for (const g of table('airports.csv')) {
+    const iata = g('iata_code'), r = best[g('ident')]
+    if (r && ours.has(iata) && !lines.has(iata) && g('scheduled_service') === 'yes') lines.set(iata, [iata, ...r.line, Math.round((+g('elevation_ft') || 0) * 0.3048), ...(r.mid ?? [+g('latitude_deg'), +g('longitude_deg')]).map((v) => v.toFixed(5))].join('\t'))
+  }
+  writeFileSync(new URL('runways.tsv', out), [...lines.values()].sort().join('\n') + '\n')
+  console.log('runways', lines.size, 'of', ours.size)
+}
+
+const parts = process.argv.slice(3), wanted = (n) => !parts.length || parts.includes(n)
+if (wanted('airports')) airports()
+if (wanted('runways')) runways()
+if (wanted('noise')) noise()
 await Promise.all([
-  texture('earth-day.bc1', () => sharp(join(src, 'day.jpg')), 8192),
-  texture('earth-night.bc1', () => sharp(join(src, 'night.jpg')), 4096),
-  (async () => { const raw = await clouds(2048).png().toBuffer(); writeFileSync(join(src, 'clouds.png'), raw); await texture('earth-clouds.bc1', () => sharp(raw), 2048) })(),
+  wanted('height') && height(),
+  wanted('day') && texture('earth-day.bc1', () => sharp(join(src, 'day.jpg')), 8192),
+  wanted('night') && texture('earth-night.bc1', () => sharp(join(src, 'night.jpg')), 4096),
+  wanted('clouds') && (async () => { const raw = await clouds(2048).png().toBuffer(); writeFileSync(join(src, 'clouds.png'), raw); await texture('earth-clouds.bc1', () => sharp(raw), 2048) })(),
 ])

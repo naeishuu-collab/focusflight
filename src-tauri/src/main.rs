@@ -5,10 +5,14 @@ mod db;
 mod engine;
 mod geo;
 mod guard;
+mod legs;
+mod net;
 mod rewards;
 mod session;
 mod settings;
 mod shell;
+mod tiles;
+#[cfg_attr(target_os = "macos", path = "mac.rs")]
 mod win;
 
 use serde::Serialize;
@@ -16,10 +20,12 @@ use tauri::{AppHandle, Manager, State, WindowEvent, ipc::Response};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
+use audio::Msg;
 use db::{Db, Filter, Flight, Member, Stats};
 use engine::{App, Snapshot, step};
 use session::{Airport, Pause, Plan, Session};
 use settings::Settings;
+use tiles::{Tile, Tiles};
 
 type Res<T> = Result<T, String>;
 
@@ -72,12 +78,26 @@ struct Booking {
     task: String,
     category: String,
     aircraft: String,
+    /// `left` or `right`: the window the traveller wants. Anything else leaves it to chance.
+    #[serde(default)]
+    side: String,
+    #[serde(default)]
+    passenger: String,
+}
+
+/// The shortest focus that can be booked. Tests with their own data may go lower, or a whole flight takes too long to check.
+fn least() -> u32 {
+    if std::env::var_os("FOCUSFLIGHT_DATA_DIR").is_some() {
+        1
+    } else {
+        settings::FOCUS_MIN
+    }
 }
 
 #[tauri::command]
 fn book(app: AppHandle, st: State<App>, booking: Booking) -> Res<Snapshot> {
     let b = booking;
-    if b.origin == b.dest || !(1..=720).contains(&b.focus_min) {
+    if b.origin == b.dest || !(least()..=settings::FOCUS_MAX).contains(&b.focus_min) {
         return Err("bad-booking".into());
     }
     let db = st.db.lock().unwrap();
@@ -98,14 +118,22 @@ fn book(app: AppHandle, st: State<App>, booking: Booking) -> Res<Snapshot> {
         aircraft: b.aircraft,
     };
     let flight_no = format!("KJ{}", 100 + dice % 900);
-    let seat = format!("{}{}", 1 + dice / 900 % 38, if dice & 1 == 0 { 'A' } else { 'K' });
+    let letter = match b.side.as_str() {
+        "left" => 'A',
+        "right" => 'K',
+        _ if dice & 1 == 0 => 'A',
+        _ => 'K',
+    };
+    let seat = format!("{}{}", 1 + dice / 900 % 38, letter);
+    let passenger = b.passenger.trim().chars().take(30).collect();
     step(&app, |e, _| {
         if e.session.is_some() {
             return Err("already-flying".into());
         }
         e.arrival = None;
         e.released = false;
-        e.session = Some(Session::new(id, flight_no, seat, plan));
+        e.skip = [false; 2];
+        e.session = Some(Session::new(id, flight_no, seat, plan).issue(passenger, db::wall()));
         Ok(())
     })
 }
@@ -148,6 +176,76 @@ fn release(app: AppHandle) -> Res<Snapshot> {
     })
 }
 
+/// Shows the cruise instead of the departure or arrival under way. The clock is not touched.
+#[tauri::command]
+fn skip(app: AppHandle) -> Res<Snapshot> {
+    step(&app, |e, now| {
+        e.skip(now);
+        Ok(())
+    })
+}
+
+// --- Sounds the page causes ------------------------------------------------------
+
+#[tauri::command]
+fn rip(st: State<App>, teeth: u32, off: bool) {
+    let s = st.settings();
+    if s.paper && !s.muted {
+        st.sound(Msg::Rip(teeth, off, s.volume));
+    }
+}
+
+/// The printer at the desk, in step with the paper in Pass.tsx.
+#[tauri::command]
+fn issue(st: State<App>) {
+    let s = st.settings();
+    if s.paper && !s.muted {
+        st.sound(Msg::Print(s.volume));
+    }
+}
+
+/// Saves a picture of a pass where the user says. The name is only a suggestion to the dialog.
+#[tauri::command(async)]
+fn save_picture(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res<bool> {
+    let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+        return Err("bad-picture".into());
+    };
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() > 32 << 20 {
+        return Err("bad-picture".into());
+    }
+    let name = request
+        .headers()
+        .get("name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(60)
+        .collect();
+    let picked = app
+        .dialog()
+        .file()
+        .set_file_name(format!("{name}.png"))
+        .add_filter("PNG", &["png"])
+        .blocking_save_file();
+    let Some(path) = picked else { return Ok(false) };
+    std::fs::write(path.into_path().map_err(text)?, png).map_err(text)?;
+    Ok(true)
+}
+
+/// The terminal is heard while the boarding pass is on screen.
+#[tauri::command]
+fn gate(st: State<App>, on: bool) {
+    let s = st.settings();
+    let gain = if on && s.flight_sounds && !s.muted {
+        s.volume * s.volume
+    } else {
+        0.0
+    };
+    st.sound(Msg::Gate(gain));
+}
+
 // --- Airports and records --------------------------------------------------------
 
 #[tauri::command(async)]
@@ -167,6 +265,37 @@ fn destinations(st: State<App>, origin: String, minutes: u32) -> Res<Vec<Airport
 fn route(origin: (f64, f64), dest: (f64, f64)) -> (f64, u32) {
     let km = geo::distance_km(origin, dest);
     (km, geo::block_minutes(km))
+}
+
+/// The airport's longest runway: both names, true heading of the first, metres.
+#[derive(Serialize, Debug, PartialEq)]
+struct Runway {
+    ends: [&'static str; 2],
+    heading: f64,
+    length: f64,
+    width: f64,
+    elevation: f64,
+    /// The middle of the runway.
+    lat: f64,
+    lon: f64,
+}
+
+#[tauri::command]
+fn runway(iata: String) -> Option<Runway> {
+    let line = include_str!("../assets/runways.tsv")
+        .lines()
+        .find(|l| l.split('\t').next() == Some(&iata))?;
+    let f: Vec<&'static str> = line.split('\t').collect();
+    let n = |i: usize| f.get(i)?.trim().parse().ok();
+    Some(Runway {
+        ends: [f.get(1)?, f.get(2)?],
+        heading: n(3)?,
+        length: n(4)?,
+        width: n(5)?,
+        elevation: n(6)?,
+        lat: n(7)?,
+        lon: n(8)?,
+    })
 }
 
 #[tauri::command(async)]
@@ -206,6 +335,7 @@ fn save_settings(app: AppHandle, st: State<App>, settings: Settings) -> Res<Sett
     }
     st.db.lock().unwrap().save_settings(&new).map_err(text)?;
     st.replace_settings(new.clone());
+    app.state::<Tiles>().settings(new.earth == "online", new.cache_mb);
     step(&app, |_, _| Ok(()))?;
     Ok(new)
 }
@@ -244,11 +374,19 @@ fn restore(app: AppHandle, st: State<App>) -> Res<Option<Settings>> {
         .blocking_pick_file();
     let Some(path) = picked else { return Ok(None) };
     let path = path.into_path().map_err(text)?;
+    // The dialog may have stood open for long. Nothing can be booked while the records are replaced.
+    let eng = st.engine.lock().unwrap();
+    if eng.session.is_some() {
+        return Err("in-flight".into());
+    }
     let mut db = st.db.lock().unwrap();
     db.restore_from(&path)?;
     let settings = db.settings();
     drop(db);
     st.replace_settings(settings.clone());
+    drop(eng);
+    app.state::<Tiles>()
+        .settings(settings.earth == "online", settings.cache_mb);
     step(&app, |_, _| Ok(()))?;
     Ok(Some(settings))
 }
@@ -260,6 +398,7 @@ fn texture(name: String, skip: u32) -> Res<Response> {
         "day" => include_bytes!("../assets/earth-day.bc1"),
         "night" => include_bytes!("../assets/earth-night.bc1"),
         "clouds" => include_bytes!("../assets/earth-clouds.bc1"),
+        "height" => include_bytes!("../assets/earth-height.bc1"),
         _ => return Err("no such texture".into()),
     };
     let size = |at: usize| u32::from_le_bytes(all[at..at + 4].try_into().unwrap());
@@ -273,6 +412,79 @@ fn texture(name: String, skip: u32) -> Res<Response> {
     out.extend(h.to_le_bytes());
     out.extend(&all[from..]);
     Ok(Response::new(out))
+}
+
+/// Models and plates made in Blender, sent as bytes so the page needs no network.
+#[tauri::command(async)]
+fn asset(name: String) -> Res<Response> {
+    let all: &[u8] = match name.as_str() {
+        "kamome.glb" => include_bytes!("../assets/kamome.glb"),
+        "tsubame.glb" => include_bytes!("../assets/tsubame.glb"),
+        "ahodori.glb" => include_bytes!("../assets/ahodori.glb"),
+        "parked.glb" => include_bytes!("../assets/parked.glb"),
+        "airport.glb" => include_bytes!("../assets/airport.glb"),
+        "cabin.webp" => include_bytes!("../assets/cabin.webp"),
+        "cabin-mask.webp" => include_bytes!("../assets/cabin-mask.webp"),
+        "cabin-depth.bin" => include_bytes!("../assets/cabin-depth.bin"),
+        "cloud-noise.bin" => include_bytes!("../assets/cloud-noise.bin"),
+        _ => return Err("no such asset".into()),
+    };
+    Ok(Response::new(all.to_vec()))
+}
+
+// --- The real Earth ----------------------------------------------------------------
+
+/// Fetching blocks, so it runs on threads meant for that.
+#[tauri::command]
+async fn tile(app: AppHandle, tile: Tile) -> Res<Response> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Tiles>().tile(tile))
+        .await
+        .map_err(text)?
+        .map(Response::new)
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+fn tiles_info(t: State<Tiles>) -> tiles::Info {
+    t.info()
+}
+
+#[tauri::command(async)]
+fn tiles_clear(t: State<Tiles>) -> Res<tiles::Info> {
+    t.clear()?;
+    Ok(t.info())
+}
+
+#[tauri::command(async)]
+fn tiles_estimate(t: State<Tiles>, tiles: Vec<Tile>) -> tiles::Estimate {
+    t.estimate(tiles)
+}
+
+/// Opens the page of a data provider in the browser, only ever one of these.
+#[tauri::command]
+fn credit(name: String) -> Res<()> {
+    let url = match name.as_str() {
+        "gsi" => "https://maps.gsi.go.jp/development/ichiran.html",
+        "eox" => "https://cloudless.eox.at",
+        "nasa" => "https://www.earthdata.nasa.gov/data/tools/gibs",
+        "terrain" => "https://github.com/tilezen/joerd/blob/master/docs/attribution.md",
+        "map" => "https://openfreemap.org",
+        "omt" => "https://openmaptiles.org",
+        "osm" => "https://www.openstreetmap.org/copyright",
+        "ccby" => "https://creativecommons.org/licenses/by/4.0/",
+        _ => return Err("no such page".into()),
+    };
+    std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" })
+        .arg(url)
+        .spawn()
+        .map(drop)
+        .map_err(text)
+}
+
+/// Starts fetching a route ahead of the flight. An empty list stops it.
+#[tauri::command(async)]
+fn tiles_preload(app: AppHandle, tiles: Vec<Tile>) {
+    tiles::preload(&app, tiles);
 }
 
 #[tauri::command]
@@ -314,6 +526,14 @@ fn main() {
             end_flight,
             dismiss,
             release,
+            skip,
+            credit,
+            rip,
+            issue,
+            save_picture,
+            gate,
+            runway,
+            asset,
             search_airports,
             destinations,
             route,
@@ -326,6 +546,11 @@ fn main() {
             backup,
             restore,
             texture,
+            tile,
+            tiles_info,
+            tiles_clear,
+            tiles_estimate,
+            tiles_preload,
             set_mini,
             chrome
         ])
@@ -339,13 +564,20 @@ fn main() {
                 None => app.path().app_local_data_dir()?,
             };
             std::fs::create_dir_all(&dir)?;
-            let icon = dir.join("icon.png");
-            if !icon.exists() {
-                let _ = std::fs::write(&icon, include_bytes!("../icons/128x128.png"));
+            #[cfg(windows)]
+            {
+                let icon = dir.join("icon.png");
+                if !icon.exists() {
+                    let _ = std::fs::write(&icon, include_bytes!("../icons/128x128.png"));
+                }
+                win::register_toasts(&app.config().identifier, &icon.display().to_string());
             }
-            win::register_toasts(&app.config().identifier, &icon.display().to_string());
 
-            app.manage(App::new(Db::open(&dir.join("focusflight.db"))?));
+            let st = App::new(Db::open(&dir.join("focusflight.db"))?);
+            let (tiles, s) = (Tiles::new(&dir.join("tiles.db")), st.settings());
+            tiles.settings(s.earth == "online", s.cache_mb);
+            app.manage(tiles);
+            app.manage(st);
             engine::spawn(app.handle().clone());
             let handle = app.handle().clone();
             win::on_suspend(move || {
@@ -359,6 +591,7 @@ fn main() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => shell::closed(window.app_handle()),
+            #[cfg(windows)]
             WindowEvent::Resized(_) => shell::rest(window),
             _ => {}
         })
@@ -366,7 +599,10 @@ fn main() {
         .expect("failed to start FocusFlight");
 
     app.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
+        if let tauri::RunEvent::ExitRequested {
+            ref api, code: None, ..
+        } = event
+        {
             // The last window closed. Keep flying from the tray, or leave.
             if shell::stay(app) {
                 api.prevent_exit();
@@ -374,5 +610,28 @@ fn main() {
         } else if let tauri::RunEvent::Exit = event {
             engine::save_now(app);
         }
+        // A click on the Dock icon.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            let _ = shell::open(app);
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runways_are_found_and_every_line_is_whole() {
+        let r = runway("HND".into()).unwrap();
+        assert_eq!(r.ends, ["16L", "34R"]);
+        assert!((r.heading - 150.0).abs() < 2.0 && r.length > 3_000.0);
+        assert!(geo::distance_km((r.lat, r.lon), (35.5497, 139.787)) < 2.0);
+        assert_eq!(runway("???".into()), None);
+        for l in include_str!("../assets/runways.tsv").lines() {
+            let r = runway(l[..3].into()).unwrap();
+            assert!((0.0..360.0).contains(&r.heading) && r.length > 300.0, "{l}");
+        }
+    }
 }

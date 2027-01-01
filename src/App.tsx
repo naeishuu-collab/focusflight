@@ -5,10 +5,8 @@ import { ArrivalScreen } from './screens/Arrival'
 import { Book } from './screens/Book'
 import { Boarding, InFlight, Mini } from './screens/Flight'
 import { Home } from './screens/Home'
-import { Log } from './screens/Log'
-import { Member } from './screens/Member'
+import { Passport } from './screens/Passport'
 import { SettingsScreen } from './screens/Settings'
-import { Stats } from './screens/Stats'
 import { set, t, useClock, useStore, type Screen } from './store'
 
 const darkQuery = matchMedia('(prefers-color-scheme: dark)')
@@ -29,14 +27,14 @@ function Aloft() {
   )
 }
 
-function Nav({ screen }: { screen: Screen }) {
+function Nav({ screen, stage }: { screen: Screen; stage: boolean }) {
   const flying = useStore((s) => !!s.session)
   const items: [Screen, string][] = [
-    ['home', t('ホーム', 'Home')], ['book', t('予約', 'Book')], ['log', t('搭乗記録', 'Log')],
-    ['stats', t('統計', 'Statistics')], ['member', t('会員', 'Membership')], ['settings', t('設定', 'Settings')],
+    ['home', t('ホーム', 'Home')], ['book', t('予約', 'Book')], 
+    ['passport', t('パスポート', 'Passport')], ['settings', t('設定', 'Settings')],
   ]
   return (
-    <nav aria-label={t('メイン', 'Main')}>
+    <nav data-stage={stage || undefined} aria-label={t('メイン', 'Main')}>
       <span className="brand">
         <svg width="26" height="18" viewBox="0 0 26 18" aria-hidden="true"><path d="M1 17C9 13 16 8 22 1" fill="none" stroke="var(--lamp)" strokeWidth="2.4" strokeLinecap="round" /><path d="M1 17Q13 9 25 17" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
         {t('雲路', 'Kumoji')}
@@ -70,25 +68,25 @@ export function App() {
   const theme = useStore((s) => s.settings.theme)
   const main = useRef<HTMLElement>(null)
   const dark = useDark()
-  const aloft = screen === 'flight' && !!session && session.phase !== 'boarding'
+  // The globe stands in space whatever the theme, and the bars around it with it.
+  const flying = useStore((s) => !!s.session)
+  const stage = screen === 'home' || (screen === 'book' && !flying)
+  const aloft = screen === 'flight' && !!(session || arrival)
 
   useEffect(() => { document.documentElement.lang = lang }, [lang])
-  useEffect(() => { api.chrome(aloft || dark ? 0x000000 : 0xffffff, aloft ? 'dark' : theme).catch(console.error) }, [aloft, dark, theme])
+  useEffect(() => { api.chrome(aloft || stage || dark ? 0x000000 : 0xffffff, aloft || stage ? 'dark' : theme).catch(console.error) }, [aloft, stage, dark, theme])
   useEffect(() => { main.current?.scrollTo(0, 0) }, [screen])
 
   if (mini && session) return <Mini />
-  if (aloft) return <><InFlight key={session.id} /><Notice /></>
+  if (aloft) return <>{!session ? <ArrivalScreen arrival={arrival!} /> : session.phase === 'boarding' ? <Boarding key={session.id} /> : <InFlight key={session.id} />}<Notice /></>
   return (
     <>
-      <Nav screen={screen} />
-      <main ref={main} tabIndex={-1}>
+      <Nav screen={screen} stage={stage} />
+      <main ref={main} tabIndex={-1} data-stage={screen === 'book' && stage || undefined}>
         {screen === 'home' && <Home />}
         {screen === 'book' && <Book />}
-        {screen === 'log' && <Log />}
-        {screen === 'stats' && <Stats />}
-        {screen === 'member' && <Member />}
+        {screen === 'passport' && <Passport />}
         {screen === 'settings' && <SettingsScreen />}
-        {screen === 'flight' && (session ? <Boarding /> : arrival && <ArrivalScreen arrival={arrival} />)}
       </main>
       <Notice />
     </>

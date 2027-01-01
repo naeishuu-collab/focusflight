@@ -25,7 +25,7 @@ Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' FocusF
 Remove-Item "HKCU:\Software\Classes\AppUserModelId\$id" -Recurse -ErrorAction SilentlyContinue
 
 # 自分が置いたファイルだけを消し、フォルダーは空のときだけ消す。
-foreach ($file in $exe, "$exe.new", (Join-Path $dir 'uninstall.ps1')) { if (Test-Path $file) { Remove-Item $file } }
+foreach ($file in $exe, "$exe.new", (Join-Path $dir 'FocusFlight.previous.exe'), (Join-Path $dir 'uninstall.ps1')) { if (Test-Path $file) { Remove-Item $file } }
 if ((Test-Path $dir) -and -not (Get-ChildItem $dir -Force)) { Remove-Item $dir }
 Write-Host 'FocusFlight を削除しました。'
 

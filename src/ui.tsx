@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AIRFRAMES } from './airframes'
-import { category, city, country, date, place, plane, span, time } from './format'
+import { country, place } from './format'
 import { api, type Airport } from './ipc'
 import { t } from './store'
 
@@ -13,12 +13,14 @@ const ICONS = {
   land: 'M3 20h18M4 10.5l2.2.5L8 13l4 1-3.5-8 2.3.6L16.5 15l3.5 1c1 .3 1.5 1 1.3 1.7-.2.7-1 1-2 .7L6 15.3c-1-.3-1.6-.9-1.7-1.8z',
   sound: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11',
   mute: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 10l5 5M21 10l-5 5',
+  sky: 'M7 18.5h9.5a3.7 3.7 0 0 0 .6-7.35A5.4 5.4 0 0 0 6.7 12 3.3 3.3 0 0 0 7 18.5zM16.4 7.6A3.3 3.3 0 0 1 20 11.8M17 3.2v1.4M21.6 7.8h-1.4M20.6 4.4l-1 1',
   mini: 'M3 5h18v14H3zM12 12h6.5v4.5H12z',
   shield: 'M12 3l7.5 2.8v5.7c0 4.7-3.2 8-7.5 9.5-4.3-1.5-7.5-4.8-7.5-9.5V5.8z',
   home: 'M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z',
   expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
   close: 'M6 6l12 12M18 6 6 18',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z',
 } as const
 
 export function Icon({ name, size = 20 }: { name: keyof typeof ICONS; size?: number }) {
@@ -135,47 +137,3 @@ export function AirportField({ label, value, onChange }: { label: string; value:
   )
 }
 
-export interface Ticket {
-  id: string; flightNo: string; seat: string; origin: Airport; dest: Airport; focusMs: number
-  departedAt: number | null; task: string; category: string; aircraft: string; distanceKm: number
-}
-
-function Barcode({ id }: { id: string }) {
-  let seed = [...id].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7)
-  const bars = []
-  for (let x = 0; x < 150;) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    const w = 1 + ((seed >>> 24) % 4)
-    bars.push(<rect key={x} x={x} width={w} height="40" />)
-    x += w + 1 + ((seed >>> 16) % 3)
-  }
-  return <svg className="barcode" viewBox="0 0 154 40" preserveAspectRatio="none" aria-hidden="true">{bars}</svg>
-}
-
-export function Pass({ flight: f, stamp, tear }: { flight: Ticket; stamp?: string; tear?: boolean }) {
-  return (
-    <article className="pass" data-torn={tear || undefined} aria-label={t(`搭乗券 ${f.origin.iata} から ${f.dest.iata}`, `Boarding pass ${f.origin.iata} to ${f.dest.iata}`)}>
-      <div className="pass-main">
-        <header><b>{t('雲路', 'Kumoji')}</b><span>{plane(f.aircraft)}</span></header>
-        <div className="pass-route">
-          <div><strong translate="no">{f.origin.iata}</strong><span>{city(f.origin)}</span></div>
-          <svg viewBox="0 0 100 24" aria-hidden="true"><path d="M4 20Q50-8 96 20" fill="none" stroke="currentColor" strokeWidth="1.5" /><circle cx="4" cy="20" r="2.5" /><circle cx="96" cy="20" r="2.5" /></svg>
-          <div><strong translate="no">{f.dest.iata}</strong><span>{city(f.dest)}</span></div>
-        </div>
-        <dl>
-          <div className="wide"><dt>{t('タスク', 'Task')}</dt><dd>{f.task || category(f.category)}</dd></div>
-          <div><dt>{t('集中時間', 'Focus')}</dt><dd>{span(f.focusMs)}</dd></div>
-          <div><dt>{t('出発', 'Departure')}</dt><dd>{f.departedAt ? `${date(f.departedAt)} ${time(f.departedAt)}` : t('搭乗後すぐ', 'On boarding')}</dd></div>
-        </dl>
-        {stamp && <p className="stamp">{stamp}</p>}
-      </div>
-      <div className="pass-stub">
-        <dl>
-          <div><dt>{t('便名', 'Flight')}</dt><dd translate="no">{f.flightNo}</dd></div>
-          <div><dt>{t('座席', 'Seat')}</dt><dd translate="no">{f.seat}</dd></div>
-        </dl>
-        <Barcode id={f.id} />
-      </div>
-    </article>
-  )
-}

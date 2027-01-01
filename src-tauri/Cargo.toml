@@ -1,6 +1,6 @@
 [package]
 name = "focusflight"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 
 [build-dependencies]
@@ -12,17 +12,27 @@ rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
-webview2-com = "0.39" # the same copy Tauri uses
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 
-[dependencies.windows]
+# The same copies Tauri uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39" # the same copy Tauri uses
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_Networking_WinHttp",
   "Win32_System_Com",
   "Win32_System_Power",
   "Win32_System_Registry",

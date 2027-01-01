@@ -43,6 +43,10 @@ pub struct Flight {
     pub departed_at: i64,
     pub ended_at: i64,
     pub miles: i64,
+    /// From the printed pass. Empty and 0 for flights older than it.
+    pub passenger: String,
+    pub issued_at: i64,
+    pub due_at: i64,
 }
 
 /// What the arrival screen celebrates.
@@ -110,12 +114,17 @@ fn airport(r: &Row, at: usize) -> Res<Airport> {
     })
 }
 
+/// Apart from `flights`, so that the version before this one can still write its records after a rollback.
+const PASSES_SQL: &str = "CREATE TABLE IF NOT EXISTS passes(id TEXT PRIMARY KEY, passenger TEXT NOT NULL,
+    issued_at INTEGER NOT NULL, due_at INTEGER NOT NULL) WITHOUT ROWID";
+
 const FLIGHT_SQL: &str = "SELECT f.id, f.flight_no, f.seat,
     o.iata, o.name, o.city, o.city_ja, o.country, o.lat, o.lon,
     d.iata, d.name, d.city, d.city_ja, d.country, d.lat, d.lon,
     f.distance_km, f.flown_km, f.task, f.category, f.aircraft,
-    f.planned_ms, f.focus_ms, f.completed, f.departed_at, f.ended_at, f.miles
-    FROM flights f JOIN airports o ON o.iata = f.origin JOIN airports d ON d.iata = f.dest";
+    f.planned_ms, f.focus_ms, f.completed, f.departed_at, f.ended_at, f.miles,
+    COALESCE(p.passenger, ''), COALESCE(p.issued_at, 0), COALESCE(p.due_at, 0)
+    FROM flights f LEFT JOIN passes p ON p.id = f.id JOIN airports o ON o.iata = f.origin JOIN airports d ON d.iata = f.dest";
 
 fn flight(r: &Row) -> Res<Flight> {
     Ok(Flight {
@@ -135,6 +144,9 @@ fn flight(r: &Row) -> Res<Flight> {
         departed_at: r.get(25)?,
         ended_at: r.get(26)?,
         miles: r.get(27)?,
+        passenger: r.get(28)?,
+        issued_at: r.get(29)?,
+        due_at: r.get(30)?,
     })
 }
 
@@ -180,6 +192,7 @@ impl Db {
             )?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
+        tx.execute(PASSES_SQL, [])?;
         tx.commit()?;
         let mut db = Self { conn };
         if db.meta("airports")?.as_deref() != Some(AIRPORTS_VERSION) {
@@ -293,6 +306,10 @@ impl Db {
                 ended_at,
                 rewards::miles(focus, done)
             ],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO passes VALUES(?1,?2,?3,?4)",
+            params![s.id, s.passenger, s.issued_at, s.due_at],
         )?;
         tx.execute("DELETE FROM meta WHERE key = 'active'", [])?;
         tx.commit()?;
@@ -568,7 +585,11 @@ impl Db {
             .pragma_query_value(None, "quick_check", |r| r.get(0))
             .map_err(|_| "not-a-backup")?;
         let ours = from
-            .prepare(&format!("{FLIGHT_SQL} LIMIT 1"))
+            .prepare(
+                "SELECT id, flight_no, seat, origin, dest, distance_km, flown_km, task, category, aircraft,
+                planned_ms, focus_ms, completed, departed_at, ended_at, miles FROM flights",
+            )
+            .and_then(|_| from.prepare("SELECT iata, name, city, city_ja, country, lat, lon FROM airports"))
             .and_then(|_| from.prepare("SELECT key, unlocked_at FROM achievements"))
             .is_ok();
         if !ours || intact != "ok" || !(1..=SCHEMA_VERSION).contains(&version) {
@@ -577,6 +598,8 @@ impl Db {
         backup::Backup::new(&from, &mut self.conn)
             .and_then(|b| b.run_to_completion(256, Duration::ZERO, None))
             .map_err(|e| e.to_string())?;
+        // Backups from before the printed pass have no such table.
+        self.conn.execute(PASSES_SQL, []).map_err(|e| e.to_string())?;
         // A flight that was in the air when the backup was made is stale.
         self.clear_active().map_err(|e| e.to_string())
     }
@@ -616,6 +639,39 @@ mod tests {
         assert_eq!(db.totals().unwrap().flights, 1);
         assert_eq!(db.totals().unwrap().miles, 300);
         assert!(db.load_active().is_none());
+    }
+
+    #[test]
+    fn the_printed_pass_is_kept_with_the_flight() {
+        let mut db = db();
+        let mut s =
+            Session::new("x".into(), "KJ1".into(), "1A".into(), plan(60, 25, 5)).issue("Yamada".into(), 1000);
+        // Two breaks of five minutes.
+        assert_eq!(s.due_at, 1000 + 120 + 70 * 60);
+        s.depart(0, 1030);
+        s.cancel(20 * MIN);
+        let f = db.record(&s, 2230).unwrap().unwrap().flight;
+        assert_eq!(
+            (f.passenger.as_str(), f.issued_at, f.due_at),
+            ("Yamada", 1000, s.due_at)
+        );
+    }
+
+    #[test]
+    fn a_backup_from_before_the_printed_pass_still_restores() {
+        let dir = std::env::temp_dir().join(format!("ff-old-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("old.db");
+        let mut old = Db::open(&file).unwrap();
+        let s = flown(&old, 25, 25, wall());
+        old.record(&s, wall()).unwrap();
+        old.conn.execute("DROP TABLE passes", []).unwrap();
+        drop(old);
+        let mut db = db();
+        db.restore_from(&file).unwrap();
+        let list = db.flights(&Filter::default()).unwrap();
+        assert_eq!((list.len(), list[0].issued_at), (1, 0));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

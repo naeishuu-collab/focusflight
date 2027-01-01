@@ -8,16 +8,23 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, Window,
+    WebviewWindow, WebviewWindowBuilder,
 };
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     ICoreWebView2_19,
 };
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos,
+};
+#[cfg(windows)]
 use windows::core::Interface;
 
 use crate::engine::{App, say, status_line, step};
 use crate::session::Pause;
+#[cfg(windows)]
 use crate::win;
 
 const TRAY: &str = "tray";
@@ -43,37 +50,92 @@ fn theme(name: &str) -> Option<Theme> {
     }
 }
 
+/// For tests: a window out of sight that never takes the focus from whoever is using the computer.
+fn offscreen() -> bool {
+    std::env::var_os("FOCUSFLIGHT_OFFSCREEN").is_some()
+}
+
+/// Keeps the whole window clear of the taskbar on a small screen.
+fn fit(w: &WebviewWindow) {
+    let (Ok(Some(m)), Ok(outer), Ok(inner)) = (w.current_monitor(), w.outer_size(), w.inner_size()) else {
+        return;
+    };
+    let area = m.work_area();
+    let (wide, high) = (
+        outer.width.min(area.size.width),
+        outer.height.min(area.size.height),
+    );
+    if (wide, high) != (outer.width, outer.height) {
+        let _ = w.set_size(PhysicalSize::new(
+            wide - (outer.width - inner.width),
+            high - (outer.height - inner.height),
+        ));
+    }
+    let _ = w.set_position(PhysicalPosition::new(
+        area.position.x + (area.size.width - wide) as i32 / 2,
+        area.position.y + (area.size.height - high) as i32 / 2,
+    ));
+}
+
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let want = theme(&app.state::<App>().settings().theme);
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("FocusFlight")
         .inner_size(1240.0, 800.0)
         .min_inner_size(MIN.width, MIN.height)
-        .center()
         .theme(want)
-        .additional_browser_args(QUIET)
-        .build()
+        .additional_browser_args(QUIET);
+    // The title bar then shows the window's own colour, which `chrome` sets.
+    #[cfg(target_os = "macos")]
+    let w = w.title_bar_style(tauri::TitleBarStyle::Transparent);
+    if !offscreen() {
+        let w = w.center().build()?;
+        fit(&w);
+        return Ok(w);
+    }
+    // A place with no screen is ignored while building, and `show` would take the focus,
+    // so the window is moved and shown by hand.
+    let w = w.visible(false).focused(false).skip_taskbar(true).build()?;
+    #[cfg(windows)]
+    unsafe {
+        let _ = SetWindowPos(
+            w.hwnd()?,
+            None,
+            -9_000,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+    Ok(w)
 }
 
 /// Brings the window forward, or makes one. A WebView2 made inside an event
 /// handler blocks the main thread it is waiting for, so it gets its own thread.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") {
+        if offscreen() {
+            return Ok(());
+        }
         w.unminimize()?;
         w.show()?;
         return w.set_focus();
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Ok(w) = build(&app) {
+        if let Ok(w) = build(&app)
+            && !offscreen()
+        {
             let _ = w.set_focus();
         }
     });
     Ok(())
 }
 
-/// WebView2 keeps drawing in a minimised window unless it is told otherwise.
-pub fn rest(window: &Window) {
+/// WebView2 keeps drawing in a minimised window unless it is told otherwise. WebKit stops by itself.
+#[cfg(windows)]
+pub fn rest(window: &tauri::Window) {
     static RESTING: AtomicBool = AtomicBool::new(false);
     let small = window.is_minimized().unwrap_or(false);
     let Some(w) = window.get_webview_window("main") else {
@@ -99,7 +161,8 @@ pub fn rest(window: &Window) {
     });
 }
 
-pub fn closed(_: &AppHandle) {
+pub fn closed(app: &AppHandle) {
+    app.state::<App>().sound(crate::audio::Msg::Gate(0.0));
     *FULL.lock().unwrap() = None;
 }
 
@@ -116,7 +179,15 @@ pub fn quit(app: &AppHandle) {
 pub fn chrome(app: &AppHandle, name: &str, rgb: u32) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") {
         w.set_theme(theme(name))?;
+        #[cfg(windows)]
         win::caption_color(windows::Win32::Foundation::HWND(w.hwnd()?.0), rgb);
+        #[cfg(target_os = "macos")]
+        w.set_background_color(Some(tauri::window::Color(
+            (rgb >> 16) as u8,
+            (rgb >> 8) as u8,
+            rgb as u8,
+            255,
+        )))?;
     }
     Ok(())
 }
