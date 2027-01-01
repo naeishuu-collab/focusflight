@@ -21,6 +21,7 @@ pub fn app_blocked(rules: &Block, exe: &str) -> bool {
 }
 
 /// The rule that matches an address-bar text, if any.
+#[cfg_attr(target_os = "macos", allow(dead_code))] // sites are not watched there
 pub fn site_blocked<'a>(rules: &'a Block, address: &str) -> Option<&'a str> {
     let rest = address.trim();
     let rest = rest.split_once("://").map_or(rest, |p| p.1);

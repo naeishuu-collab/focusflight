@@ -7,7 +7,7 @@ Tauri 2 desktop app. Rust owns all state; the page only draws it. UI text is Jap
 - Test: `npm.cmd test`, `npm.cmd run typecheck`; in `src-tauri`: `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`.
 - Release: `npm.cmd run tauri build -- --no-bundle`. The last link (LTO) takes minutes. No installer comes from this build.
 - Installer for other people's computers: `node tools/make-installer.mjs` (NSIS, per user, under 20 MB; settings in `src-tauri/tauri.installer.json`). It takes this computer's paths out of the exe and adds the licence notices. Never hand out the everyday exe, and never run the installer on this PC under the real name: it would put a second copy beside the one from `install.ps1`.
-- Mac: push to a branch `mac/…` and GitHub builds, tests and starts it (`.github/workflows/mac.yml`); dmgs, logs and a screenshot come back on the branch `mac-out`. Platform code is in pairs with the same functions: `win.rs`/`mac.rs`, `net_win.rs`/`net_mac.rs`, `guard_win.rs`/`guard_mac.rs`. The page asks `mac` in `src/format.ts`.
+- Mac: push to a branch `mac/…` and GitHub builds, tests and starts it (`.github/workflows/mac.yml`); dmgs, logs and a screenshot come back on `mac-out-aarch64` and `mac-out-x86_64`. For the page alone push to `look/…`: pictures from WKWebView come back on `look-out` in three minutes (trust `-snapshot.png`; WebGL is black in the other two there). Platform code is in pairs with the same functions: `win.rs`/`mac.rs`, `net_win.rs`/`net_mac.rs`, `guard_win.rs`/`guard_mac.rs`. The page asks `mac` in `src/format.ts`.
 - Install or update this PC: `scripts\install.ps1`; it keeps the previous exe, and `-Rollback` returns to it. Installed copy and user data are separate folders; see README.
 
 ## Rules that are easy to break

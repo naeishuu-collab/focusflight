@@ -1,4 +1,4 @@
-# Builds the Mac installers, one for each kind of processor, and leaves them on the branch `mac-out`.
+# Builds the Mac installers, one for each kind of processor, and leaves them on the branches `mac-out-aarch64` and `mac-out-x86_64`.
 # Runs for a push to a branch named mac/…, or by hand.
 name: mac
 on:
@@ -7,10 +7,13 @@ on:
     branches: ['mac/**']
 permissions:
   contents: write
-concurrency: mac
 jobs:
   build:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ cpu: aarch64, name: AppleSilicon }, { cpu: x86_64, name: Intel }]
     timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: stable # rust-toolchain.toml names the Windows one
@@ -28,40 +31,39 @@ jobs:
           (cd src-tauri && cargo fetch --locked)
           node tools/notices.mjs src-tauri/installer/THIRD-PARTY-NOTICES.txt
       - name: Tests
+        if: matrix.cpu == 'aarch64' # the processor of this computer
         run: |
           (npm run build && npm test) 2>&1 | tee out/page.log
           (cd src-tauri && cargo test --locked) 2>&1 | tee out/rust.log
       - name: Build
-        run: |
-          for t in aarch64 x86_64; do
-            npm run tauri build -- --target $t-apple-darwin --bundles app,dmg 2>&1 | tee out/build-$t.log
-          done
+        run: npm run tauri build -- --target ${{ matrix.cpu }}-apple-darwin --bundles app,dmg 2>&1 | tee out/build.log
       - name: Pack tighter and check
         run: |
           v=$(node -p "require('./package.json').version")
-          for p in aarch64:AppleSilicon x86_64:Intel; do
-            dmg="out/FocusFlight_${v}_mac_${p#*:}.dmg"
-            hdiutil convert src-tauri/target/${p%:*}-apple-darwin/release/bundle/dmg/*.dmg -format ULMO -o "$dmg"
-            hdiutil verify "$dmg"
-            size=$(stat -f %z "$dmg"); echo "$dmg $size" | tee -a out/sizes.txt
-            [ "$size" -le 20000000 ]
-            at=$(mktemp -d); hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$at"
-            codesign --verify --deep --strict --verbose=2 "$at/FocusFlight.app"
-            lipo -archs "$at/FocusFlight.app/Contents/MacOS/FocusFlight" | tee -a out/sizes.txt
-            hdiutil detach "$at"
-          done
+          dmg="out/FocusFlight_${v}_mac_${{ matrix.name }}.dmg"
+          hdiutil convert src-tauri/target/${{ matrix.cpu }}-apple-darwin/release/bundle/dmg/*.dmg -format ULMO -o "$dmg"
+          hdiutil verify "$dmg"
+          size=$(stat -f %z "$dmg"); echo "$dmg $size" | tee out/facts.txt
+          [ "$size" -le 20000000 ]
+          at=$(mktemp -d); hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$at"
+          codesign --verify --deep --strict --verbose=2 "$at/FocusFlight.app"
+          ls "$at" | tee -a out/facts.txt
+          lipo -archs "$at/FocusFlight.app/Contents/MacOS/FocusFlight" | tee -a out/facts.txt
+          hdiutil detach "$at"
       - name: Start it from the installer
         run: |
-          at=$(mktemp -d); hdiutil attach out/*_AppleSilicon.dmg -nobrowse -readonly -mountpoint "$at"
+          arch -${{ matrix.cpu == 'aarch64' && 'arm64' || 'x86_64' }} /usr/bin/true || { echo "cannot run here" | tee out/alive.txt; exit 0; }
+          at=$(mktemp -d); hdiutil attach out/*.dmg -nobrowse -readonly -mountpoint "$at"
           FOCUSFLIGHT_DATA_DIR=$(mktemp -d) "$at/FocusFlight.app/Contents/MacOS/FocusFlight" > out/app.log 2>&1 &
           app=$!
           sleep 30
+          # No WebGL reaches a screen shot on these machines; mac-look.yml shows the scenes.
           screencapture -x out/start.png || true
           ps -o pid,pcpu,rss,etime -p $app | tee out/alive.txt # fails when it is gone
           kill $app
       - name: Hand over
         if: always()
         run: |
-          cd out && git init -q -b mac-out && git add -A
+          cd out && git init -q -b mac-out-${{ matrix.cpu }} && git add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Build of $GITHUB_SHA: ${{ job.status }}"
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64)" push -qf "https://github.com/$GITHUB_REPOSITORY" mac-out
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64)" push -qf "https://github.com/$GITHUB_REPOSITORY" mac-out-${{ matrix.cpu }}

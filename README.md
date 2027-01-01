@@ -56,7 +56,7 @@ node tools\make-installer.mjs
 
 ### Mac 版
 
-Mac のインストーラーは Windows では作れないため、GitHub の Mac で作ります（[mac.yml](.github/workflows/mac.yml)）。`mac/` で始まる名前のブランチへ送ると動き、できた dmg（Apple シリコン用と Intel 用、各 20 MB 以内）と起動時の画像が `mac-out` ブランチに置かれます。macOS 13 以降で動きます。
+Mac のインストーラーは Windows では作れないため、GitHub の Mac で作ります（[mac.yml](.github/workflows/mac.yml)）。`mac/` で始まる名前のブランチへ送ると動き、できた dmg（Apple シリコン用と Intel 用、各 20 MB 以内）と起動時の画像が `mac-out-aarch64` と `mac-out-x86_64` ブランチに置かれます。画面だけを Mac で見るときは `look/` で始まるブランチへ送ると、数分で `look-out` に画像が届きます。macOS 13 以降で動きます。
 
 - Apple の公証を受けていないため、初回は止められます。アプリケーションへ移して一度開いたあと、「システム設定」→「プライバシーとセキュリティ」→「このまま開く」で進めます。
 - 集中保護はアプリだけです。最小化の代わりに、そのアプリを隠します。サイトの制限は、ほかのアプリを読む強い権限が要るので入れていません。
